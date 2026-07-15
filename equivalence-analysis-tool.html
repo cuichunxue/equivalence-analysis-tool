@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>同等性解析ツール | 散布図・Deming回帰・Bland–Altman・TOST</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500;700;900&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F2F4EF; --paper-line:rgba(20,32,43,0.07);
+    --panel:#FFFFFF; --ink:#141F29; --ink-soft:#526069; --ink-faint:#8B969C;
+    --old:#3E6E8E; --old-soft:#DCE7EC;
+    --new:#C1543C; --new-soft:#F5E1DA;
+    --accent:#D9A441; --accent-soft:#F6EAD1;
+    --good:#3F7A5E; --good-soft:#DEEBE3;
+    --bad:#B24444; --bad-soft:#F3DEDD;
+    --line:#C7CFC9; --radius:3px;
+    --serif:'Zen Old Mincho', serif; --sans:'Zen Kaku Gothic New', sans-serif; --mono:'JetBrains Mono', monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    font-family:var(--sans); color:var(--ink); background-color:var(--paper);
+    background-image:linear-gradient(var(--paper-line) 1px, transparent 1px), linear-gradient(90deg, var(--paper-line) 1px, transparent 1px);
+    background-size:26px 26px; line-height:1.8; font-size:15.5px; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px; margin:0 auto; padding:48px 32px 100px;}
+  @media(max-width:720px){.wrap{padding:32px 18px 80px;}}
+  a{color:inherit;}
+  h1,h2,h3{font-family:var(--serif); font-weight:700;}
+  .eyebrow{font-family:var(--mono); font-size:12px; letter-spacing:.14em; text-transform:uppercase; color:var(--new); font-weight:700; display:flex; align-items:center; gap:8px;}
+  .eyebrow::before{content:''; width:18px; height:1px; background:var(--new);}
+  header.top{padding-bottom:36px; border-bottom:1px solid var(--line); margin-bottom:40px;}
+  header.top h1{font-size:clamp(24px,3.4vw,34px); margin:14px 0 10px; line-height:1.4;}
+  header.top p{color:var(--ink-soft); max-width:66ch; font-size:15px;}
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:26px 28px;}
+  .panel + .panel{margin-top:22px;}
+  .panel h2{font-size:19px; margin-bottom:14px; display:flex; align-items:center; gap:10px;}
+  .panel h2 .tag{font-family:var(--mono); font-size:11px; background:var(--ink); color:#fff; padding:3px 8px; border-radius:12px; font-weight:700;}
+
+  textarea{
+    width:100%; min-height:180px; font-family:var(--mono); font-size:13.5px; color:var(--ink);
+    border:1px solid var(--line); border-radius:var(--radius); padding:14px; background:var(--paper);
+    resize:vertical; line-height:1.6;
+  }
+  textarea:focus{outline:2px solid var(--old); outline-offset:1px;}
+
+  .field-row{display:flex; gap:20px; flex-wrap:wrap; margin-top:18px;}
+  .field{flex:1 1 200px; display:flex; flex-direction:column; gap:6px;}
+  .field label{font-size:13px; font-weight:700; color:var(--ink-soft);}
+  .field .hint{font-size:12px; color:var(--ink-faint); line-height:1.5;}
+  .field input[type=number]{
+    font-family:var(--mono); font-size:14px; padding:9px 12px; border:1px solid var(--line);
+    border-radius:var(--radius); background:var(--paper); color:var(--ink); width:100%;
+  }
+  .field input[type=number]:focus{outline:2px solid var(--old); outline-offset:1px;}
+
+  .btn-row{display:flex; gap:10px; margin-top:20px; flex-wrap:wrap;}
+  .btn{
+    font-family:var(--sans); font-weight:700; font-size:14px; padding:11px 22px; border-radius:20px;
+    border:1px solid var(--ink); cursor:pointer; transition:all .18s ease; background:var(--paper); color:var(--ink);
+  }
+  .btn.primary{background:var(--ink); color:#fff;}
+  .btn.primary:hover{background:var(--new); border-color:var(--new);}
+  .btn:not(.primary):hover{background:var(--old-soft); border-color:var(--old);}
+  .btn:disabled{opacity:.4; cursor:not-allowed;}
+
+  .status-line{margin-top:16px; font-family:var(--mono); font-size:13px; color:var(--ink-soft); display:flex; gap:14px; flex-wrap:wrap;}
+  .status-line b{color:var(--ink);}
+  .warnings{margin-top:10px;}
+  .warnings summary{font-family:var(--mono); font-size:12.5px; color:var(--bad); cursor:pointer; font-weight:700;}
+  .warnings ul{margin:8px 0 0 18px; font-size:12.5px; color:var(--ink-soft);}
+
+  .error-box{border-left:3px solid var(--bad); background:var(--bad-soft); padding:14px 16px; border-radius:0 var(--radius) var(--radius) 0; font-size:14px; margin-top:16px;}
+
+  #results{display:none;}
+  #results.show{display:block;}
+
+  .method-head{display:flex; align-items:flex-start; gap:16px; margin-bottom:18px;}
+  .tick-badge{font-family:var(--mono); font-size:12px; font-weight:700; color:var(--ink); display:flex; flex-direction:column; align-items:center; flex:0 0 auto; padding-top:2px;}
+  .tick-badge .n{font-size:22px; color:var(--new); line-height:1;}
+  .tick-badge .of{font-size:10px; color:var(--ink-faint);}
+
+  .stat-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:14px; margin:16px 0;}
+  .stat-card{background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); padding:14px 16px;}
+  .stat-card .label{font-family:var(--mono); font-size:11px; color:var(--ink-faint); text-transform:uppercase; letter-spacing:.04em;}
+  .stat-card .value{font-family:var(--mono); font-size:20px; font-weight:700; margin-top:4px; color:var(--ink);}
+  .stat-card .sub{font-size:11.5px; color:var(--ink-soft); margin-top:2px;}
+
+  .method-body{display:grid; grid-template-columns:1fr 1fr; gap:34px; align-items:start; margin-top:8px;}
+  @media(max-width:860px){.method-body{grid-template-columns:1fr;}}
+
+  .callout{border-left:3px solid var(--old); background:var(--old-soft); padding:13px 15px; font-size:13.5px; border-radius:0 var(--radius) var(--radius) 0; margin-top:14px;}
+  .callout.good{border-left-color:var(--good); background:var(--good-soft);}
+  .callout.bad{border-left-color:var(--bad); background:var(--bad-soft);}
+  .callout.warn{border-left-color:var(--accent); background:var(--accent-soft);}
+  .callout b{font-weight:700;}
+
+  .verdict{padding:24px 26px; border-radius:var(--radius); margin-top:6px; border:2px solid;}
+  .verdict.pass{background:var(--good-soft); border-color:var(--good);}
+  .verdict.fail{background:var(--bad-soft); border-color:var(--bad);}
+  .verdict .vtitle{font-family:var(--serif); font-size:20px; font-weight:700; margin-bottom:8px;}
+  .verdict.pass .vtitle{color:var(--good);}
+  .verdict.fail .vtitle{color:var(--bad);}
+  .verdict p{font-size:14px; color:var(--ink-soft); line-height:1.8;}
+
+  .caption{font-family:var(--mono); font-size:11.5px; color:var(--ink-faint); margin-top:8px; text-align:center;}
+  .axislabel{font-family:var(--mono); font-size:9px; fill:var(--ink-faint);}
+  .ptdot{fill:var(--new); stroke:var(--panel); stroke-width:1.2; cursor:pointer;}
+  .ptdot:hover{fill:var(--accent); r:5;}
+
+  table.rtable{width:100%; border-collapse:collapse; font-size:13.5px; margin-top:14px;}
+  table.rtable th, table.rtable td{border:1px solid var(--line); padding:9px 12px; text-align:left;}
+  table.rtable th{background:var(--ink); color:#fff; font-family:var(--mono); font-size:11.5px; font-weight:700;}
+  table.rtable tr:nth-child(even) td{background:var(--paper);}
+
+  footer{margin-top:50px; padding-top:24px; border-top:1px solid var(--line); font-size:12.5px; color:var(--ink-faint);}
+  footer p + p{margin-top:6px;}
+
+  .spinner{display:inline-block; width:14px; height:14px; border:2px solid var(--ink-faint); border-top-color:var(--ink); border-radius:50%; animation:spin .7s linear infinite; vertical-align:middle; margin-right:6px;}
+  @keyframes spin{to{transform:rotate(360deg);}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <p class="eyebrow">対応データ・同等性解析ツール</p>
+    <h1>データを貼り付けるだけで、散布図・Deming回帰・Bland–Altman・TOSTを自動計算</h1>
+    <p>同一検体を新法・旧法の両方で測定したペアデータを貼り付けてください。すべての計算はこのページ内(お使いのブラウザ)で行われ、外部にデータは送信されません。</p>
+  </header>
+
+  <!-- ============ INPUT ============ -->
+  <div class="panel">
+    <h2>① データを貼り付け</h2>
+    <p class="callout" style="margin-top:0;">Excelなどから2列(<b>旧法, 新法</b>)をコピーしてそのまま貼り付けられます。タブ区切り・カンマ区切りどちらも対応。1行目が見出し文字の場合は自動でスキップします。</p>
+    <textarea id="dataInput" placeholder="例(タブ区切り):&#10;旧法&#9;新法&#10;11.7&#9;13.6&#10;16.1&#9;17.7&#10;21.9&#9;24.2&#10;..."></textarea>
+
+    <div class="field-row">
+      <div class="field">
+        <label for="deltaInput">同等性マージン Δ</label>
+        <input type="number" id="deltaInput" step="any" placeholder="例: 5">
+        <span class="hint">実務的に許容できる差の範囲。Bland-Altmanの許容差帯とTOSTのマージンの両方に使用します。データと同じ単位で入力してください。</span>
+      </div>
+      <div class="field">
+        <label for="lambdaInput">誤差分散比 λ(Deming回帰)</label>
+        <input type="number" id="lambdaInput" step="any" value="1">
+        <span class="hint">新法/旧法の測定誤差の分散比。不明な場合は既定値の 1(等分散)のままで構いません。</span>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn primary" id="calcBtn">計算する</button>
+      <button class="btn" id="sampleBtn">サンプルデータを読み込む</button>
+      <button class="btn" id="clearBtn">クリア</button>
+    </div>
+
+    <div class="status-line" id="statusLine" style="display:none;"></div>
+    <details class="warnings" id="warningsBox" style="display:none;">
+      <summary>読み取れなかった行があります(クリックで表示)</summary>
+      <ul id="warningsList"></ul>
+    </details>
+    <div class="error-box" id="errorBox" style="display:none;"></div>
+  </div>
+
+  <!-- ============ RESULTS ============ -->
+  <div id="results">
+
+    <div class="panel">
+      <h2>② 基本統計・散布図 <span class="tag">STEP 1</span></h2>
+      <div class="stat-grid" id="basicStats"></div>
+      <div class="method-body">
+        <div>
+          <p>横軸=旧法、縦軸=新法。点が対角線(y = x, 黒破線)に近いほど一致していることを示します。オレンジの線はDeming回帰直線です。</p>
+          <div id="corrCallout"></div>
+        </div>
+        <div class="panel" style="padding:16px;">
+          <div id="scatterPlot"></div>
+          <p class="caption">実測データに基づく散布図</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="method-head">
+        <div class="tick-badge"><span class="n">02</span><span class="of">/ 04</span></div>
+        <div><h2 style="border:none; padding:0;">Deming回帰</h2></div>
+      </div>
+      <div id="demingContent"></div>
+    </div>
+
+    <div class="panel">
+      <div class="method-head">
+        <div class="tick-badge"><span class="n">03</span><span class="of">/ 04</span></div>
+        <div><h2 style="border:none; padding:0;">Bland–Altman解析</h2></div>
+      </div>
+      <div id="baContent"></div>
+    </div>
+
+    <div class="panel">
+      <div class="method-head">
+        <div class="tick-badge"><span class="n">04</span><span class="of">/ 04</span></div>
+        <div><h2 style="border:none; padding:0;">TOST(対応のある同等性検定)</h2></div>
+      </div>
+      <div id="tostContent"></div>
+    </div>
+
+    <div class="panel">
+      <h2>総合判定</h2>
+      <div id="verdictBox"></div>
+    </div>
+
+  </div>
+
+  <footer>
+    <p>計算内容:Pearson相関(t検定によるp値)/ Deming回帰(閉形式解、95%信頼区間はブートストラップ法 2000回反復・固定シードにより再現可能)/ Bland-Altman(一致限界とそのCIは標準的な近似式)/ TOST(2つの片側t検定、90%信頼区間)。</p>
+    <p>本ツールは解析の補助を目的としたものであり、結果の医学的・薬事的な妥当性の最終判断は専門家が行ってください。</p>
+  </footer>
+</div>
+
+<script>
+/* ======================================================================
+   統計計算コア(数値検証済み: t分布CDF/逆関数、Deming回帰、TOSTロジック)
+====================================================================== */
+function logGamma(x){
+  const cof=[76.18009172947146,-86.50532032941677,24.01409824083091,
+    -1.231739572450155,0.1208650973866179e-2,-0.5395239384953e-5];
+  let y=x, tmp=x+5.5;
+  tmp -= (x+0.5)*Math.log(tmp);
+  let ser=1.000000000190015;
+  for(let j=0;j<6;j++){ y+=1; ser+=cof[j]/y; }
+  return -tmp+Math.log(2.5066282746310005*ser/x);
+}
+function betacf(x,a,b){
+  const MAXIT=200, EPS=3e-9, FPMIN=1e-30;
+  const qab=a+b, qap=a+1, qam=a-1;
+  let c=1, d=1-qab*x/qap;
+  if (Math.abs(d)<FPMIN) d=FPMIN;
+  d=1/d; let h=d;
+  for (let m=1;m<=MAXIT;m++){
+    const m2=2*m;
+    let aa=m*(b-m)*x/((qam+m2)*(a+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN) d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN) c=FPMIN;
+    d=1/d; h*=d*c;
+    aa=-(a+m)*(qab+m)*x/((a+m2)*(qap+m2));
+    d=1+aa*d; if(Math.abs(d)<FPMIN) d=FPMIN;
+    c=1+aa/c; if(Math.abs(c)<FPMIN) c=FPMIN;
+    d=1/d; const del=d*c; h*=del;
+    if (Math.abs(del-1)<EPS) break;
+  }
+  return h;
+}
+function betai(a,b,x){
+  if (x<=0) return 0; if (x>=1) return 1;
+  const bt = Math.exp(logGamma(a+b)-logGamma(a)-logGamma(b)+a*Math.log(x)+b*Math.log(1-x));
+  if (x < (a+1)/(a+b+2)) return bt*betacf(x,a,b)/a;
+  else return 1-bt*betacf(1-x,b,a)/b;
+}
+function studentT_cdf(t, df){
+  const x = df/(df+t*t);
+  const p = 0.5*betai(df/2,0.5,x);
+  return t>0 ? 1-p : p;
+}
+function tinv(p, df){
+  let lo=-100, hi=100;
+  for(let i=0;i<200;i++){ const mid=(lo+hi)/2; if (studentT_cdf(mid,df)<p) lo=mid; else hi=mid; }
+  return (lo+hi)/2;
+}
+function mean(a){return a.reduce((s,v)=>s+v,0)/a.length;}
+function sd(a){const m=mean(a); return Math.sqrt(a.reduce((s,v)=>s+(v-m)*(v-m),0)/(a.length-1));}
+function pearson(x,y){
+  const n=x.length; const mx=mean(x), my=mean(y);
+  let sxx=0,syy=0,sxy=0;
+  for(let i=0;i<n;i++){ const dx=x[i]-mx, dy=y[i]-my; sxx+=dx*dx; syy+=dy*dy; sxy+=dx*dy; }
+  const r = sxy/Math.sqrt(sxx*syy);
+  return {r, sxx, syy, sxy, mx, my, n};
+}
+function deming(x,y,lambda){
+  const {sxx,syy,sxy,mx,my,n} = pearson(x,y);
+  const Sxx=sxx/(n-1), Syy=syy/(n-1), Sxy=sxy/(n-1);
+  if (Math.abs(Sxy) < 1e-12) return null;
+  const slope = ( (Syy - lambda*Sxx) + Math.sqrt( Math.pow(Syy-lambda*Sxx,2) + 4*lambda*Sxy*Sxy ) ) / (2*Sxy);
+  const intercept = my - slope*mx;
+  return {slope, intercept};
+}
+function mulberry32(seed){
+  return function(){
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function bootstrapDeming(x,y,lambda,B,seed){
+  const rng = mulberry32(seed); const n = x.length;
+  const slopes=[], intercepts=[]; let attempts=0;
+  while(slopes.length<B && attempts<B*8){
+    attempts++;
+    const xb=[], yb=[];
+    for(let i=0;i<n;i++){ const idx=Math.floor(rng()*n); xb.push(x[idx]); yb.push(y[idx]); }
+    const d = deming(xb,yb,lambda);
+    if(!d || !isFinite(d.slope) || !isFinite(d.intercept)) continue;
+    slopes.push(d.slope); intercepts.push(d.intercept);
+  }
+  slopes.sort((a,b)=>a-b); intercepts.sort((a,b)=>a-b);
+  const lo=Math.floor(0.025*slopes.length), hi=Math.ceil(0.975*slopes.length)-1;
+  return { slopeCI:[slopes[lo],slopes[hi]], interceptCI:[intercepts[lo],intercepts[hi]], nValid: slopes.length };
+}
+function tost(diffs, delta, alpha){
+  const n=diffs.length, m=mean(diffs), s=sd(diffs), se=s/Math.sqrt(n), df=n-1;
+  const tLow=(m-(-delta))/se, pLow=1-studentT_cdf(tLow,df);
+  const tHigh=(m-delta)/se, pHigh=studentT_cdf(tHigh,df);
+  const tcrit90=tinv(0.95,df);
+  const ci90=[m-tcrit90*se, m+tcrit90*se];
+  const equivalent = (pLow<alpha) && (pHigh<alpha);
+  return {n,mean:m,sd:s,se,df,pLow,pHigh,ci90,equivalent};
+}
+
+/* ======================================================================
+   ユーティリティ
+====================================================================== */
+function fmt(v, decimals){
+  if(!isFinite(v)) return '—';
+  if(decimals===undefined){
+    const a=Math.abs(v);
+    decimals = a===0?2 : a<1?3 : a<10?2 : a<100?1 : 0;
+  }
+  return v.toFixed(decimals);
+}
+function pStr(p){
+  if(p < 0.0001) return '< 0.0001';
+  return fmt(p,4);
+}
+function scaleFn(domain, range){ return v => range[0] + (v-domain[0])*(range[1]-range[0])/(domain[1]-domain[0]); }
+function paddedDomain(min,max,padRatio){
+  padRatio = padRatio===undefined?0.1:padRatio;
+  if(min===max){ min-=1; max+=1; }
+  const pad=(max-min)*padRatio;
+  return [min-pad, max+pad];
+}
+function svgEl(tag, attrs){
+  let s = '<'+tag;
+  for(const k in attrs) s += ' '+k+'="'+attrs[k]+'"';
+  return s+'/>';
+}
+
+/* ======================================================================
+   データ解析
+====================================================================== */
+function parseInput(text){
+  const lines = text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l.length>0);
+  const pairs=[]; const warnings=[];
+  let startIdx=0;
+  if(lines.length>0){
+    let toks0 = lines[0].split(/\t|,|;/).map(s=>s.trim()).filter(Boolean);
+    if(toks0.length<2) toks0 = lines[0].split(/\s+/).filter(Boolean);
+    if(toks0.length>=2 && isNaN(parseFloat(toks0[0]))) startIdx=1;
+  }
+  for(let i=startIdx;i<lines.length;i++){
+    let toks = lines[i].split(/\t|,|;/).map(s=>s.trim()).filter(Boolean);
+    if(toks.length<2) toks = lines[i].split(/\s+/).filter(Boolean);
+    if(toks.length<2){ warnings.push('行 '+(i+1)+': 列が不足しています(「'+lines[i]+'」)'); continue; }
+    const x=parseFloat(toks[0]), y=parseFloat(toks[1]);
+    if(isNaN(x)||isNaN(y)){ warnings.push('行 '+(i+1)+': 数値として読み取れません(「'+lines[i]+'」)'); continue; }
+    pairs.push([x,y]);
+  }
+  return {pairs, warnings};
+}
+
+/* ======================================================================
+   描画:散布図
+====================================================================== */
+function renderScatter(x,y,demingResult){
+  const W=520,H=380, ml=52,mr=20,mt=20,mb=46;
+  const allVals = x.concat(y);
+  const [dmin,dmax] = paddedDomain(Math.min(...allVals), Math.max(...allVals));
+  const sx = scaleFn([dmin,dmax],[ml,W-mr]);
+  const sy = scaleFn([dmin,dmax],[H-mb,mt]);
+
+  let svg = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%; height:auto;">';
+  // axes
+  svg += svgEl('line',{x1:ml,y1:H-mb,x2:W-mr,y2:H-mb,stroke:'var(--ink-faint)','stroke-width':1});
+  svg += svgEl('line',{x1:ml,y1:H-mb,x2:ml,y2:mt,stroke:'var(--ink-faint)','stroke-width':1});
+  // ticks
+  for(let i=0;i<=4;i++){
+    const v = dmin + (dmax-dmin)*i/4;
+    const px = sx(v), py = sy(v);
+    svg += svgEl('line',{x1:px,y1:H-mb,x2:px,y2:H-mb+4,stroke:'var(--ink-faint)','stroke-width':1});
+    svg += '<text x="'+px+'" y="'+(H-mb+16)+'" class="axislabel" text-anchor="middle">'+fmt(v)+'</text>';
+    svg += svgEl('line',{x1:ml-4,y1:py,x2:ml,y2:py,stroke:'var(--ink-faint)','stroke-width':1});
+    svg += '<text x="'+(ml-8)+'" y="'+(py+3)+'" class="axislabel" text-anchor="end">'+fmt(v)+'</text>';
+  }
+  svg += '<text x="'+(W/2)+'" y="'+(H-6)+'" class="axislabel" text-anchor="middle">旧法の測定値</text>';
+  svg += '<text x="14" y="'+(H/2)+'" class="axislabel" text-anchor="middle" transform="rotate(-90 14 '+(H/2)+')">新法の測定値</text>';
+  // identity line
+  svg += svgEl('line',{x1:sx(dmin),y1:sy(dmin),x2:sx(dmax),y2:sy(dmax),stroke:'var(--ink)','stroke-width':1.3,'stroke-dasharray':'5 3'});
+  svg += '<text x="'+(sx(dmax)-4)+'" y="'+(sy(dmax)+12)+'" class="axislabel" text-anchor="end">y = x</text>';
+  // deming line
+  if(demingResult){
+    const {slope, intercept} = demingResult;
+    let x1=dmin, y1=slope*x1+intercept, x2=dmax, y2=slope*x2+intercept;
+    if(Math.abs(slope)>1e-9){
+      if(y1<dmin){ x1=(dmin-intercept)/slope; y1=dmin; } else if(y1>dmax){ x1=(dmax-intercept)/slope; y1=dmax; }
+      if(y2<dmin){ x2=(dmin-intercept)/slope; y2=dmin; } else if(y2>dmax){ x2=(dmax-intercept)/slope; y2=dmax; }
+    }
+    svg += svgEl('line',{x1:sx(x1),y1:sy(y1),x2:sx(x2),y2:sy(y2),stroke:'var(--old)','stroke-width':1.8});
+    svg += '<text x="'+(sx(x2)-4)+'" y="'+(sy(y2)-6)+'" class="axislabel" text-anchor="end" fill="var(--old)">Deming回帰</text>';
+  }
+  // points
+  for(let i=0;i<x.length;i++){
+    svg += '<circle class="ptdot" cx="'+sx(x[i])+'" cy="'+sy(y[i])+'" r="4"><title>旧法: '+fmt(x[i])+' / 新法: '+fmt(y[i])+'</title></circle>';
+  }
+  svg += '</svg>';
+  return svg;
+}
+
+/* ======================================================================
+   描画:Bland-Altman
+====================================================================== */
+function renderBA(means,diffs,bias,biasCI,loAU,loAL,loAU_CI,loAL_CI,delta){
+  const W=520,H=380, ml=52,mr=20,mt=20,mb=46;
+  const [xmin,xmax] = paddedDomain(Math.min(...means), Math.max(...means));
+  const yValsAll = diffs.concat([loAU,loAL,bias]);
+  if(delta!==null){ yValsAll.push(delta, -delta); }
+  const [ymin,ymax] = paddedDomain(Math.min(...yValsAll), Math.max(...yValsAll), 0.18);
+  const sx = scaleFn([xmin,xmax],[ml,W-mr]);
+  const sy = scaleFn([ymin,ymax],[H-mb,mt]);
+
+  let svg = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%; height:auto;">';
+  svg += svgEl('line',{x1:ml,y1:H-mb,x2:W-mr,y2:H-mb,stroke:'var(--ink-faint)','stroke-width':1});
+  svg += svgEl('line',{x1:ml,y1:H-mb,x2:ml,y2:mt,stroke:'var(--ink-faint)','stroke-width':1});
+  for(let i=0;i<=4;i++){
+    const vx = xmin+(xmax-xmin)*i/4, px=sx(vx);
+    svg += svgEl('line',{x1:px,y1:H-mb,x2:px,y2:H-mb+4,stroke:'var(--ink-faint)','stroke-width':1});
+    svg += '<text x="'+px+'" y="'+(H-mb+16)+'" class="axislabel" text-anchor="middle">'+fmt(vx)+'</text>';
+  }
+  for(let i=0;i<=4;i++){
+    const vy = ymin+(ymax-ymin)*i/4, py=sy(vy);
+    svg += svgEl('line',{x1:ml-4,y1:py,x2:ml,y2:py,stroke:'var(--ink-faint)','stroke-width':1});
+    svg += '<text x="'+(ml-8)+'" y="'+(py+3)+'" class="axislabel" text-anchor="end">'+fmt(vy)+'</text>';
+  }
+  svg += '<text x="'+(W/2)+'" y="'+(H-6)+'" class="axislabel" text-anchor="middle">平均値 (新法+旧法)/2</text>';
+  svg += '<text x="14" y="'+(H/2)+'" class="axislabel" text-anchor="middle" transform="rotate(-90 14 '+(H/2)+')">差(新法−旧法)</text>';
+
+  // allowed band
+  if(delta!==null){
+    const yTop=sy(delta), yBot=sy(-delta);
+    svg += svgEl('rect',{x:ml,y:yTop,width:(W-mr-ml),height:(yBot-yTop),fill:'var(--old-soft)',opacity:0.55});
+    svg += '<text x="'+(W-mr-4)+'" y="'+(yTop-4)+'" class="axislabel" text-anchor="end" fill="var(--old)">許容差 +Δ</text>';
+  }
+  // zero line
+  svg += svgEl('line',{x1:ml,y1:sy(0),x2:W-mr,y2:sy(0),stroke:'var(--ink-faint)','stroke-width':1,'stroke-dasharray':'2 2'});
+  // bias
+  svg += svgEl('line',{x1:ml,y1:sy(bias),x2:W-mr,y2:sy(bias),stroke:'var(--new)','stroke-width':1.6,'stroke-dasharray':'6 3'});
+  svg += '<text x="'+(ml+4)+'" y="'+(sy(bias)-6)+'" class="axislabel" text-anchor="start" fill="var(--new)">バイアス '+fmt(bias)+'</text>';
+  // LoA
+  svg += svgEl('line',{x1:ml,y1:sy(loAU),x2:W-mr,y2:sy(loAU),stroke:'var(--ink)','stroke-width':1.1,'stroke-dasharray':'2 3'});
+  svg += svgEl('line',{x1:ml,y1:sy(loAL),x2:W-mr,y2:sy(loAL),stroke:'var(--ink)','stroke-width':1.1,'stroke-dasharray':'2 3'});
+  svg += '<text x="'+(W-mr-4)+'" y="'+(sy(loAU)-6)+'" class="axislabel" text-anchor="end">+1.96SD '+fmt(loAU)+'</text>';
+  svg += '<text x="'+(W-mr-4)+'" y="'+(sy(loAL)+14)+'" class="axislabel" text-anchor="end">−1.96SD '+fmt(loAL)+'</text>';
+  // points
+  for(let i=0;i<means.length;i++){
+    svg += '<circle class="ptdot" cx="'+sx(means[i])+'" cy="'+sy(diffs[i])+'" r="4"><title>平均: '+fmt(means[i])+' / 差: '+fmt(diffs[i])+'</title></circle>';
+  }
+  svg += '</svg>';
+  return svg;
+}
+
+/* ======================================================================
+   描画:TOST 数直線
+====================================================================== */
+function renderTOST(meanDiff, ci90, delta, equivalent){
+  const W=520,H=190, ml=30,mr=30;
+  const extent = Math.max(Math.abs(delta), Math.abs(ci90[0]), Math.abs(ci90[1]))*1.35;
+  const sx = scaleFn([-extent,extent],[ml,W-mr]);
+  const y0=100;
+  const col = equivalent ? 'var(--good)' : 'var(--bad)';
+
+  let svg = '<svg viewBox="0 0 '+W+' '+H+'" style="width:100%; height:auto;">';
+  svg += svgEl('line',{x1:ml,y1:y0,x2:W-mr,y2:y0,stroke:'var(--ink-faint)','stroke-width':1});
+  // zero
+  svg += svgEl('line',{x1:sx(0),y1:y0-24,x2:sx(0),y2:y0+24,stroke:'var(--ink-faint)','stroke-width':1,'stroke-dasharray':'2 2'});
+  svg += '<text x="'+sx(0)+'" y="'+(y0-30)+'" class="axislabel" text-anchor="middle">差 = 0</text>';
+  // margins
+  svg += svgEl('rect',{x:sx(-delta),y:y0-8,width:(sx(delta)-sx(-delta)),height:16,fill:'var(--old-soft)',opacity:0.6});
+  svg += svgEl('line',{x1:sx(-delta),y1:y0-34,x2:sx(-delta),y2:y0+34,stroke:'var(--old)','stroke-width':1.6});
+  svg += svgEl('line',{x1:sx(delta),y1:y0-34,x2:sx(delta),y2:y0+34,stroke:'var(--old)','stroke-width':1.6});
+  svg += '<text x="'+sx(-delta)+'" y="'+(y0-40)+'" class="axislabel" text-anchor="middle" fill="var(--old)">−Δ = '+fmt(-delta)+'</text>';
+  svg += '<text x="'+sx(delta)+'" y="'+(y0-40)+'" class="axislabel" text-anchor="middle" fill="var(--old)">+Δ = '+fmt(delta)+'</text>';
+  // CI bar
+  svg += svgEl('line',{x1:sx(ci90[0]),y1:y0,x2:sx(ci90[1]),y2:y0,stroke:col,'stroke-width':5});
+  svg += svgEl('line',{x1:sx(ci90[0]),y1:y0-9,x2:sx(ci90[0]),y2:y0+9,stroke:col,'stroke-width':4});
+  svg += svgEl('line',{x1:sx(ci90[1]),y1:y0-9,x2:sx(ci90[1]),y2:y0+9,stroke:col,'stroke-width':4});
+  svg += svgEl('circle',{cx:sx(meanDiff),cy:y0,r:4,fill:col});
+  svg += '<text x="'+sx(meanDiff)+'" y="'+(y0+30)+'" class="axislabel" text-anchor="middle" fill="'+col+'">90%CI ['+fmt(ci90[0])+', '+fmt(ci90[1])+']</text>';
+  svg += '</svg>';
+  return svg;
+}
+
+/* ======================================================================
+   メイン処理
+====================================================================== */
+const dataInput = document.getElementById('dataInput');
+const calcBtn = document.getElementById('calcBtn');
+const sampleBtn = document.getElementById('sampleBtn');
+const clearBtn = document.getElementById('clearBtn');
+const statusLine = document.getElementById('statusLine');
+const warningsBox = document.getElementById('warningsBox');
+const warningsList = document.getElementById('warningsList');
+const errorBox = document.getElementById('errorBox');
+const results = document.getElementById('results');
+
+const SAMPLE = "旧法\t新法\n11.7\t13.6\n16.1\t17.7\n21.9\t24.2\n24\t26.5\n26.5\t28.8\n29.9\t32.3\n42.4\t44.7\n48.7\t54.1\n56.8\t58.8\n57.5\t60.6\n70.3\t68.3\n72\t76\n73.4\t76.2\n91.5\t93.3\n95.1\t98.6\n100.1\t96.3\n103.7\t99.6\n107.5\t111.7\n126.1\t128.8\n138.7\t142.8\n138.9\t149.6\n143.4\t144.7\n162.2\t171.9\n163.5\t163\n172.8\t168.2\n174.3\t175.4\n179.4\t184.8\n202.9\t198";
+
+sampleBtn.addEventListener('click', ()=>{
+  dataInput.value = SAMPLE;
+  document.getElementById('deltaInput').value = 10;
+  document.getElementById('lambdaInput').value = 1;
+});
+clearBtn.addEventListener('click', ()=>{
+  dataInput.value=''; results.classList.remove('show'); errorBox.style.display='none';
+  statusLine.style.display='none'; warningsBox.style.display='none';
+});
+
+calcBtn.addEventListener('click', ()=>{
+  errorBox.style.display='none';
+  const {pairs, warnings} = parseInput(dataInput.value);
+
+  warningsList.innerHTML='';
+  if(warnings.length>0){
+    warnings.forEach(w=>{ const li=document.createElement('li'); li.textContent=w; warningsList.appendChild(li); });
+    warningsBox.style.display='block';
+  } else { warningsBox.style.display='none'; }
+
+  if(pairs.length < 5){
+    errorBox.style.display='block';
+    errorBox.textContent = '有効なデータのペアが '+pairs.length+' 件しかありません。少なくとも5件以上のペアデータを貼り付けてください。';
+    results.classList.remove('show');
+    return;
+  }
+
+  const deltaRaw = document.getElementById('deltaInput').value;
+  const delta = deltaRaw==='' ? null : parseFloat(deltaRaw);
+  const lambda = parseFloat(document.getElementById('lambdaInput').value) || 1;
+
+  statusLine.style.display='flex';
+  statusLine.innerHTML = '<span><b>'+pairs.length+'</b> 件のペアデータを読み込みました</span>'
+    + (pairs.length<10 ? '<span style="color:var(--accent);">n&lt;10:検出力・信頼区間の精度に注意してください</span>' : '');
+
+  runAnalysis(pairs, delta, lambda);
+});
+
+function runAnalysis(pairs, delta, lambda){
+  const x = pairs.map(p=>p[0]), y = pairs.map(p=>p[1]);
+  const n = x.length;
+
+  // ---- 基本統計・相関 ----
+  const {r, mx, my} = pearson(x,y);
+  const sdx = sd(x), sdy = sd(y);
+  const tCorr = r*Math.sqrt((n-2)/(1-r*r));
+  const pCorr = n>2 ? 2*(1-studentT_cdf(Math.abs(tCorr), n-2)) : NaN;
+
+  const basicStats = document.getElementById('basicStats');
+  basicStats.innerHTML = [
+    ['n (ペア数)', n, ''],
+    ['旧法 平均±SD', fmt(mx)+' ± '+fmt(sdx), ''],
+    ['新法 平均±SD', fmt(my)+' ± '+fmt(sdy), ''],
+    ['相関係数 r', fmt(r,4), 'p = '+pStr(pCorr)],
+  ].map(([label,value,sub])=>
+    '<div class="stat-card"><div class="label">'+label+'</div><div class="value">'+value+'</div>'+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'
+  ).join('');
+
+  // ---- Deming ----
+  const demingResult = deming(x,y,lambda);
+  const demingContent = document.getElementById('demingContent');
+  const scatterPlot = document.getElementById('scatterPlot');
+  const corrCallout = document.getElementById('corrCallout');
+
+  if(!demingResult){
+    scatterPlot.innerHTML = renderScatter(x,y,null);
+    corrCallout.innerHTML = '<div class="callout bad"><b>注意:</b> 旧法と新法の間にほぼ相関が見られないため、Deming回帰を計算できませんでした。データの取り違え等がないか確認してください。</div>';
+    demingContent.innerHTML = '<div class="error-box">相関がほぼゼロのため、Deming回帰の計算をスキップしました。</div>';
+  } else {
+    scatterPlot.innerHTML = renderScatter(x,y,demingResult);
+    corrCallout.innerHTML = '<div class="callout"><b>相関係数 r = '+fmt(r,4)+'</b>(p '+(pCorr<0.0001?'&lt; 0.0001':'= '+pStr(pCorr))+')。ただし相関が高いことは「一致」を意味しません。系統誤差の有無は次のDeming回帰で確認します。</div>';
+
+    const boot = bootstrapDeming(x,y,lambda,2000,1234567);
+    const slopeOK = demingResult.slope - 0 >= 0 && boot.slopeCI[0] <= 1 && boot.slopeCI[1] >= 1;
+    const interceptOK = boot.interceptCI[0] <= 0 && boot.interceptCI[1] >= 0;
+
+    demingContent.innerHTML =
+      '<div class="stat-grid">'
+      + '<div class="stat-card"><div class="label">傾き (slope)</div><div class="value">'+fmt(demingResult.slope,4)+'</div><div class="sub">95%CI ['+fmt(boot.slopeCI[0],4)+', '+fmt(boot.slopeCI[1],4)+']</div></div>'
+      + '<div class="stat-card"><div class="label">切片 (intercept)</div><div class="value">'+fmt(demingResult.intercept,4)+'</div><div class="sub">95%CI ['+fmt(boot.interceptCI[0],4)+', '+fmt(boot.interceptCI[1],4)+']</div></div>'
+      + '<div class="stat-card"><div class="label">誤差分散比 λ</div><div class="value">'+fmt(lambda,2)+'</div><div class="sub">ブートストラップ '+boot.nValid+'回(固定シード)</div></div>'
+      + '</div>'
+      + '<div class="callout '+(slopeOK?'good':'bad')+'">'
+        + '<b>比例誤差:</b> 傾きの95%CIは'+(slopeOK?'「1」を含みます → 比例誤差なしと言えます。':'「1」を含みません → 比例誤差がある可能性があります。')
+      + '</div>'
+      + '<div class="callout '+(interceptOK?'good':'bad')+'">'
+        + '<b>定誤差:</b> 切片の95%CIは'+(interceptOK?'「0」を含みます → 一定誤差なしと言えます。':'「0」を含みません → 一定のズレ(定誤差)がある可能性があります。')
+      + '</div>';
+  }
+
+  // ---- Bland-Altman ----
+  const diffs = x.map((v,i)=>y[i]-v);
+  const means = x.map((v,i)=>(v+y[i])/2);
+  const bias = mean(diffs), sdDiff = sd(diffs);
+  const seBias = sdDiff/Math.sqrt(n);
+  const tcrit = tinv(0.975, n-1);
+  const biasCI = [bias - tcrit*seBias, bias + tcrit*seBias];
+  const loAU = bias + 1.96*sdDiff, loAL = bias - 1.96*sdDiff;
+  const seLoA = sdDiff*Math.sqrt(3/n);
+  const loAU_CI = [loAU - tcrit*seLoA, loAU + tcrit*seLoA];
+  const loAL_CI = [loAL - tcrit*seLoA, loAL + tcrit*seLoA];
+
+  const baContent = document.getElementById('baContent');
+  const withinAllowed = delta!==null ? (loAU<=delta && loAL>=-delta) : null;
+
+  baContent.innerHTML =
+    '<div class="method-body">'
+    + '<div>'
+      + '<div class="stat-grid">'
+        + '<div class="stat-card"><div class="label">バイアス</div><div class="value">'+fmt(bias)+'</div><div class="sub">95%CI ['+fmt(biasCI[0])+', '+fmt(biasCI[1])+']</div></div>'
+        + '<div class="stat-card"><div class="label">SD(差)</div><div class="value">'+fmt(sdDiff)+'</div></div>'
+        + '<div class="stat-card"><div class="label">一致限界 上限</div><div class="value">'+fmt(loAU)+'</div><div class="sub">95%CI ['+fmt(loAU_CI[0])+', '+fmt(loAU_CI[1])+']</div></div>'
+        + '<div class="stat-card"><div class="label">一致限界 下限</div><div class="value">'+fmt(loAL)+'</div><div class="sub">95%CI ['+fmt(loAL_CI[0])+', '+fmt(loAL_CI[1])+']</div></div>'
+      + '</div>'
+      + (delta===null
+          ? '<div class="callout warn"><b>許容差 Δ が未入力です。</b>入力すると、一致限界が許容範囲に収まっているか自動判定します。</div>'
+          : '<div class="callout '+(withinAllowed?'good':'bad')+'"><b>許容差との比較:</b> 一致限界 ['+fmt(loAL)+', '+fmt(loAU)+'] は、許容差 ±'+fmt(delta)+' の範囲に'+(withinAllowed?'収まっています。':'収まっていません。')+'</div>')
+    + '</div>'
+    + '<div class="panel" style="padding:16px;"><div id="baPlot"></div><p class="caption">実測データに基づく Bland–Altman プロット</p></div>'
+    + '</div>';
+  document.getElementById('baPlot').innerHTML = renderBA(means,diffs,bias,biasCI,loAU,loAL,loAU_CI,loAL_CI,delta);
+
+  // ---- TOST ----
+  const tostContent = document.getElementById('tostContent');
+  const verdictBox = document.getElementById('verdictBox');
+
+  if(delta===null){
+    tostContent.innerHTML = '<div class="error-box">TOSTを実行するには、上部の「同等性マージン Δ」を入力してください。</div>';
+    verdictBox.innerHTML = '<div class="callout warn">同等性マージン Δ が未入力のため、総合判定を表示できません。</div>';
+  } else {
+    const tr = tost(diffs, delta, 0.05);
+    tostContent.innerHTML =
+      '<div class="method-body">'
+      + '<div>'
+        + '<div class="stat-grid">'
+          + '<div class="stat-card"><div class="label">平均差</div><div class="value">'+fmt(tr.mean)+'</div></div>'
+          + '<div class="stat-card"><div class="label">90%CI</div><div class="value" style="font-size:15px;">['+fmt(tr.ci90[0])+', '+fmt(tr.ci90[1])+']</div></div>'
+          + '<div class="stat-card"><div class="label">下側検定 p</div><div class="value" style="font-size:15px;">'+pStr(tr.pLow)+'</div></div>'
+          + '<div class="stat-card"><div class="label">上側検定 p</div><div class="value" style="font-size:15px;">'+pStr(tr.pHigh)+'</div></div>'
+        + '</div>'
+        + '<div class="callout '+(tr.equivalent?'good':'bad')+'">'
+          + '<b>'+(tr.equivalent?'同等性が統計的に示されました。':'同等性は統計的に示されませんでした。')+'</b><br>'
+          + '両側検定とも p '+(tr.equivalent?'&lt; 0.05 であり':'≥ 0.05 であり')+'、差の90%信頼区間はマージン [−'+fmt(delta)+', +'+fmt(delta)+'] の範囲に'+(tr.equivalent?'完全に収まっています。':'収まっていません。')
+        + '</div>'
+      + '</div>'
+      + '<div class="panel" style="padding:16px;"><div id="tostPlot"></div><p class="caption">差の90%信頼区間とマージンΔの位置関係</p></div>'
+      + '</div>';
+    document.getElementById('tostPlot').innerHTML = renderTOST(tr.mean, tr.ci90, delta, tr.equivalent);
+
+    verdictBox.innerHTML =
+      '<div class="verdict '+(tr.equivalent?'pass':'fail')+'">'
+        + '<div class="vtitle">'+(tr.equivalent?'✓ 統計的に同等性が支持されました':'✗ 統計的に同等性は支持されませんでした')+'</div>'
+        + '<p>TOST(90%CI: ['+fmt(tr.ci90[0])+', '+fmt(tr.ci90[1])+'] / マージン Δ = ±'+fmt(delta)+')に基づく判定です。'
+        + (demingResult ? 'Deming回帰・Bland-Altmanの結果も合わせて確認し、系統誤差やバイアスの傾向に矛盾がないかを総合的に評価してください。' : '')
+        + '最終的な判断には、サンプルサイズの妥当性や測定範囲の網羅性についても検討することを推奨します。</p>'
+      + '</div>';
+  }
+
+  results.classList.add('show');
+  results.scrollIntoView({behavior:'smooth', block:'start'});
+}
+</script>
+</body>
+</html>
